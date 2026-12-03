@@ -1,5 +1,7 @@
 import Data.Map (Map)
 import qualified Data.Map as Map
+import Data.Array (Array)
+import qualified Data.Array as Arr
 import Data.List (sort, sortOn, foldl')
 import Data.Ord (Down(Down))
 
@@ -48,3 +50,58 @@ day2_2 = do
     input <- readFile "input/day2.txt"
     let answer = length input * 6 - 5
     print answer
+
+-- day 3
+
+day3_1 = do
+    {-let input = "#.###\n\
+                \.##.#\n\
+                \##.##\n\
+                \.#.#.\n\
+                \.##.#"-}
+    input <- readFile "input/day3.txt"
+    let coord_pairs = [((r,c),v) | (r,col) <- zip [0..] (lines input), (c,v) <- zip [0..] col]
+        mx = subtract 1 . length . head . lines $ input 
+        forest = Arr.array ((0,0),(mx,mx)) coord_pairs
+        answer = [(topleft, topright, bottomleft, bottomright)
+            | r <- [0..mx-1], c <- [0..mx-1]
+            , let topleft = (r,c)
+            , forest Arr.! topleft == '#'
+            , d <- [1..mx-c]
+            , let topright = (r,c+d)
+            , forest Arr.! topright == '#'
+            , let bottomleft = (r+d, c)
+            , fst bottomleft <= mx
+            , forest Arr.! bottomleft == '#'
+            , let bottomright = (r+d, c+d)
+            , forest Arr.! bottomright == '#'
+            ]
+    mapM_ print answer
+    print (length answer)
+
+day3_2 = do
+    {-let input = "#.###\n\
+                \.##.#\n\
+                \##.##\n\
+                \.#.#.\n\
+                \.##.#"-}
+    input <- readFile "input/day3.txt"
+    let coord_pairs = [((r,c),v) | (r,col) <- zip [0..] (lines input), (c,v) <- zip [0..] col]
+        mx = subtract 1 . length . head . lines $ input 
+        forest = Arr.array ((0,0),(mx,mx)) coord_pairs
+        answer = [(topleft, topright, bottomleft, bottomright)
+            | r <- [0..mx-1], c <- [0..mx-1]
+            , let topleft = (r,c)
+            , forest Arr.! topleft == '#'
+            , dr <- [0..mx-r], dc <- [1..mx-c]
+            , let topright = (r+dr,c+dc)
+            , forest Arr.! topright == '#'
+            , let bottomleft = (r+dc, c-dr)
+            , fst bottomleft <= mx, snd bottomleft >= 0
+            , forest Arr.! bottomleft == '#'
+            , let bottomright = (r+dr+dc, c+dc-dr)
+            , fst bottomright <= mx
+            , forest Arr.! bottomright == '#'
+            ]
+    --mapM_ print answer
+    print (length answer)
