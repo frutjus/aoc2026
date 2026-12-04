@@ -4,6 +4,7 @@ import Data.Array (Array)
 import qualified Data.Array as Arr
 import Data.List (sort, sortOn, foldl')
 import Data.Ord (Down(Down))
+import Data.Maybe (fromMaybe)
 
 -- day 1
 
@@ -54,11 +55,6 @@ day2_2 = do
 -- day 3
 
 day3_1 = do
-    {-let input = "#.###\n\
-                \.##.#\n\
-                \##.##\n\
-                \.#.#.\n\
-                \.##.#"-}
     input <- readFile "input/day3.txt"
     let coord_pairs = [((r,c),v) | (r,col) <- zip [0..] (lines input), (c,v) <- zip [0..] col]
         mx = subtract 1 . length . head . lines $ input 
@@ -80,11 +76,6 @@ day3_1 = do
     print (length answer)
 
 day3_2 = do
-    {-let input = "#.###\n\
-                \.##.#\n\
-                \##.##\n\
-                \.#.#.\n\
-                \.##.#"-}
     input <- readFile "input/day3.txt"
     let coord_pairs = [((r,c),v) | (r,col) <- zip [0..] (lines input), (c,v) <- zip [0..] col]
         mx = subtract 1 . length . head . lines $ input 
@@ -105,3 +96,33 @@ day3_2 = do
             ]
     --mapM_ print answer
     print (length answer)
+
+day4_1 = do
+    input <- readFile "input/day4.txt"
+    let solve1 barcode =
+            let tries = [1..length barcode]
+                try is [] = Just is
+                try (Nothing:is) ('?':bs) = try (is++[Nothing]) bs
+                try (Just i:is) ('?':bs) = try (is++[Just i]) bs
+                try (Nothing:is) (b:bs) = try (is++[Just b]) bs
+                try (Just i:is) (b:bs)
+                    | i == b = try (is++[Just i]) bs
+                    | otherwise = Nothing
+            in head . filter (\len -> try (replicate len Nothing) barcode /= Nothing) $ tries
+        answer = sum . map solve1 . lines $ input
+    print answer
+
+day4_2 = do
+    input <- readFile "input/day4.txt"
+    let solve1 barcode =
+            let tries = [1..length barcode]
+                try is [] = Just is
+                try (Nothing:is) ('?':bs) = try (is++[Nothing]) bs
+                try (Just i:is) ('?':bs) = try (is++[Just i]) bs
+                try (Nothing:is) (b:bs) = try (is++[Just b]) bs
+                try (Just i:is) (b:bs)
+                    | i == b = try (is++[Just i]) bs
+                    | otherwise = Nothing
+            in head . filter (\len -> try (replicate len Nothing) barcode /= Nothing) $ tries
+        answer = solve1 . filter (/='\n') $ input
+    print answer
