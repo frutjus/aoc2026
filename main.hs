@@ -1,12 +1,20 @@
+{-# OPTIONS_GHC -Wno-unrecognised-pragmas #-}
+{-# HLINT ignore "Redundant if" #-}
+{-# HLINT ignore "Use uncurry" #-}
 import Data.Map (Map)
 import qualified Data.Map as Map
 import Data.Array (Array)
 import qualified Data.Array as Arr
 import Data.List
-import Data.Ord (Down(Down))
+import qualified Data.Ord as Ord (Down(Down))
 import Data.Maybe (fromMaybe)
 import Data.Char (digitToInt, intToDigit)
 import Control.Monad.State
+import Control.Applicative
+import Text.Parsec hiding (State, optional, (<|>))
+import Control.Monad (forM_, foldM)
+import Data.Traversable (for)
+import System.IO (hSetEncoding, stdout, utf8)
 
 -- day 1
 
@@ -14,7 +22,7 @@ day1_1 = do
     input <- readFile "input/day1.txt"
     let ids :: [Int] = map read . lines $ input
     let freqs = Map.fromListWith (+) (map (,1) ids)
-    let most_common = map fst. take 3 . sortOn (Down . snd) . Map.toList $ freqs
+    let most_common = map fst. take 3 . sortOn (Ord.Down . snd) . Map.toList $ freqs
     let answer = product most_common
     print answer
 
@@ -263,3 +271,556 @@ day6_2 = do
         translatey = snd coord1 - (snd mycoord1 * (-1))
         answer = (fst mycoord2026 * (-1) + translatex, snd mycoord2026 * (-1) + translatey)
     print answer
+
+-- day 7
+
+day7_1 = do
+    input <- readFile "input/day7.txt"
+    let parsed =
+            let name = many1 upper
+                number = (read :: String -> Int) <$> many1 digit
+                offset = do
+                    sign <- char '-' <|> char '+'
+                    n <- number
+                    if sign == '-'
+                        then return (-n)
+                        else return n
+                coords_fixed = do
+                    x <- number
+                    char ','
+                    y <- number
+                    return (x,y)
+                coords_offset = do
+                    x <- offset
+                    char ','
+                    y <- offset
+                    return (x,y)
+                instruction_fixed = do
+                    n <- name
+                    string " is at "
+                    coords <- coords_fixed
+                    optional endOfLine
+                    let f :: Map String (Int,Int) -> (Int, Int)
+                        f locations = coords
+                    return (n, f)
+                instruction_offset = do
+                    n1 <- name
+                    string " is "
+                    coords <- coords_offset
+                    string " from "
+                    n2 <- name
+                    optional endOfLine
+                    let f :: Map String (Int,Int) -> (Int, Int)
+                        f locations =
+                            let other = locations Map.! n2
+                                x = fst other + fst coords
+                                y = snd other + snd coords
+                            in (x,y)
+                    return (n1, f)
+                instruction_between = do
+                    n1 <- name
+                    string " is between "
+                    n2 <- name
+                    string " and "
+                    n3 <- name
+                    optional endOfLine
+                    let f :: Map String (Int,Int) -> (Int, Int)
+                        f locations =
+                            let other1 = locations Map.! n2
+                                other2 = locations Map.! n3
+                                x = (fst other1 + fst other2) `div` 2
+                                y = (snd other1 + snd other2) `div` 2
+                            in (x,y)
+                    return (n1, f)
+                instruction = choice [try instruction_fixed, try instruction_offset, try instruction_between]
+                instructions = many1 instruction
+            in parse instructions "" input
+    case parsed of
+        Left error -> print error
+        Right instructions -> do
+            let locations :: Map String (Int,Int) = Map.fromList [(n,loc) | (n,f) <- instructions, let loc = f locations]
+                answer = locations Map.! "SHOVEL"
+            print answer
+
+type Day7Locations = Map String [([String],(Int,Int))]
+type Day7Locator = Day7Locations -> String -> (Int, Int)
+day7_2 = do
+    input <- readFile "input/day7.txt"
+    let parsed =
+            let name = many1 upper
+                number = (read :: String -> Int) <$> many1 digit
+                offset = do
+                    sign <- char '-' <|> char '+'
+                    n <- number
+                    if sign == '-'
+                        then return (-n)
+                        else return n
+                coords_fixed = do
+                    x <- number
+                    char ','
+                    y <- number
+                    return (x,y)
+                coords_offset = do
+                    x <- offset
+                    char ','
+                    y <- offset
+                    return (x,y)
+                instruction_fixed = do
+                    n <- name
+                    string " is at "
+                    coords <- coords_fixed
+                    optional endOfLine
+                    let f :: Day7Locator
+                        f locations from = coords
+                    return [(n, [], f)]
+                instruction_offset = do
+                    n1 <- name
+                    string " is "
+                    coords <- coords_offset
+                    string " from "
+                    n2 <- name
+                    optional endOfLine
+                    let f1 :: Day7Locator
+                        f1 locations from =
+                            let other:_ = [coords | (deps, coords) <- locations Map.! n2, from `notElem` deps]
+                                x = fst other + fst coords
+                                y = snd other + snd coords
+                            in (x,y)
+                        f2 :: Day7Locator
+                        f2 locations from =
+                            let this:_ = [coords | (deps, coords) <- locations Map.! n1, from `notElem` deps]
+                                x = fst this - fst coords
+                                y = snd this - snd coords
+                            in (x,y)
+                    return [(n1, [n2], f1), (n2, [n1], f2)]
+                instruction_between = do
+                    n1 <- name
+                    string " is between "
+                    n2 <- name
+                    string " and "
+                    n3 <- name
+                    optional endOfLine
+                    let f1 :: Day7Locator
+                        f1 locations from =
+                            let other1 = case [coords | (deps, coords) <- locations Map.! n2, from `notElem` deps] of
+                                    thing:_ -> thing
+                                    [] -> error from
+                                other2:_ = [coords | (deps, coords) <- locations Map.! n3, from `notElem` deps]
+                                x = (fst other1 + fst other2) `div` 2
+                                y = (snd other1 + snd other2) `div` 2
+                            in (x,y)
+                    let f2 :: Day7Locator
+                        f2 locations from =
+                            let this:_ = [coords | (deps, coords) <- locations Map.! n1, from `notElem` deps]
+                                other2:_ = [coords | (deps, coords) <- locations Map.! n3, from `notElem` deps]
+                                x = 2 * fst this - fst other2
+                                y = 2 * snd this - snd other2
+                            in (x,y)
+                    let f3 :: Day7Locator
+                        f3 locations from =
+                            let this:_ = [coords | (deps, coords) <- locations Map.! n1, from `notElem` deps]
+                                other1:_ = [coords | (deps, coords) <- locations Map.! n2, from `notElem` deps]
+                                x = 2 * fst this - fst other1
+                                y = 2 * snd this - snd other1
+                            in (x,y)
+                    return [(n1, [n2,n3], f1), (n2, [n1,n3], f2), (n3, [n1,n2], f3)]
+                instruction = choice [try instruction_fixed, try instruction_offset, try instruction_between]
+                instructions = many1 instruction
+            in parse instructions "" input
+    case parsed of
+        Left error -> do
+            print error
+            return Map.empty
+        Right instructions -> do
+            let locations :: Day7Locations = Map.fromListWith (++) [(n,[(deps, loc2)]) | (n,deps,f) <- concat instructions, let loc = f locations n, let loc2 = (0,0)]
+            let answer = locations Map.! "X"
+            print answer
+            return locations
+
+
+-- day 8
+
+day8_1 = do
+    input <- readFile "input/day8.txt"
+    let input2 = "Seed: abcde\n\
+                \Password start: 60\n\
+                \Password length: 8"
+    let [ ["Seed",seed]
+         ,["Password start", password_start]
+         ,["Password length", password_length]]
+         = map (splitOn ": ") $ lines input
+        step n = reverse . take n . drop (n-1) $ long_string
+        long_string = seed ++ concatMap step [1..]
+        password = take (read password_length) . drop (read password_start - 1) $ long_string
+    print password
+    return long_string
+
+-- day 9
+
+data Direction = North | South | West | East
+
+day9_1 = do
+    input_real <- readFile "input/day9.txt"
+    let sample1 = "...#..\n\
+                  \......\n\
+                  \F...F.\n\
+                  \L..7..\n\
+                  \......\n\
+                  \...#.."
+        sample2 = "F-7\n\
+                  \|#|\n\
+                  \L-J"
+        sample3 = "..........\n\
+                  \.|.F..|...\n\
+                  \..|....-..\n\
+                  \...L.F-..J\n\
+                  \L...#...-.\n\
+                  \.....-...|\n\
+                  \..7#L..|..\n\
+                  \|.........\n\
+                  \..||..-.-.\n\
+                  \.........."
+        input = input_real
+    let width = length . head . lines $ input
+        height = length . lines $ input
+        mainboard = Arr.array ((1,1),(width,height)) [((c,r),v) | (r,row) <- zip [1..] $ lines input, (c,v) <- zip [1..] row]
+        (!) = (Arr.!)
+        pretty_print mb =
+            forM_ [1..height] $ \r -> do
+                forM_ [1..width] $ \c -> do
+                    putChar $ mb ! (c,r)
+                putStrLn ""
+        in_bounds (c,r) = c >= 1 && c <= width && r >= 1 && r <= height
+        is_blocked mb p from = if not (in_bounds p) then True else
+            case (mb ! p, from) of
+                ('#', _    ) -> True
+                ('.', _    ) -> False
+                ('|', North   ) -> False
+                ('|', South ) -> False
+                ('|', _    ) -> True
+                ('-', West ) -> False
+                ('-', East) -> False
+                ('-', _    ) -> True
+                ('F', South ) -> False
+                ('F', East) -> False
+                ('F', _    ) -> True
+                ('7', South ) -> False
+                ('7', West ) -> False
+                ('7', _    ) -> True
+                ('L', North   ) -> False
+                ('L', East) -> False
+                ('L', _    ) -> True
+                ('J', North   ) -> False
+                ('J', West ) -> False
+                ('J', _    ) -> True
+        is_connected mb p from = if not (in_bounds p) then False else
+            case (mb ! p, from) of
+                ('#', _    ) -> False
+                ('.', _    ) -> False
+                ('|', North   ) -> True
+                ('|', South ) -> True
+                ('|', _    ) -> False
+                ('-', West ) -> True
+                ('-', East) -> True
+                ('-', _    ) -> False
+                ('F', South ) -> True
+                ('F', East) -> True
+                ('F', _    ) -> False
+                ('7', South ) -> True
+                ('7', West ) -> True
+                ('7', _    ) -> False
+                ('L', North   ) -> True
+                ('L', East) -> True
+                ('L', _    ) -> False
+                ('J', North   ) -> True
+                ('J', West ) -> True
+                ('J', _    ) -> False
+        fix_trace (mb, changed_yet) (c,r) = if mb ! (c,r) /= '.' then (mb, changed_yet) else
+            let blocked = map (\(p,from) -> is_blocked mb p from)
+                              [((c,r-1), South), ((c-1,r), East), ((c+1,r), West), ((c,r+1), North)]
+                connected = map (\(p,from) -> is_connected mb p from)
+                              [((c,r-1), South), ((c-1,r), East), ((c+1,r), West), ((c,r+1), North)]
+                new_trace = case blocked of {
+                    [     True,
+                     True,     False,
+                          False     ]
+                            -> 'F';
+                    [     True,
+                     False,    True,
+                          False     ]
+                            -> '7';
+                    [     True,
+                     False,    False,
+                          True      ]
+                            -> '-';
+                    [     False,
+                     True,     True,
+                          False     ]
+                            -> '|';
+                    [     False,
+                     True,     False,
+                          True      ]
+                            -> 'L';
+                    [     False,
+                     False,    True,
+                          True      ]
+                            -> 'J';
+                    _ -> case connected of {
+                    [     True,
+                     True,     False,
+                          False     ]
+                            -> 'J';
+                    [     True,
+                     False,    True,
+                          False     ]
+                            -> 'L';
+                    [     True,
+                     False,    False,
+                          True      ]
+                            -> '|';
+                    [     False,
+                     True,     True,
+                          False     ]
+                            -> '-';
+                    [     False,
+                     True,     False,
+                          True      ]
+                            -> '7';
+                    [     False,
+                     False,    True,
+                          True      ]
+                            -> 'F';
+                    _ -> '.'
+                    }
+                }
+                changed_now = new_trace /= mb!(c,r)
+            in (mb Arr.// [((c,r),new_trace)], changed_yet || changed_now)
+        sweep mb = foldl' fix_trace (mb,False) (Arr.indices mainboard)
+        keep_sweeping mb = case sweep mb of
+            (new_mb, True) -> keep_sweeping new_mb
+            (new_mb, False) -> new_mb
+        base_print_time trace = case trace of
+            '|' -> 2
+            '-' -> 3
+            'F' -> 5
+            '7' -> 7
+            'L' -> 11
+            'J' -> 13
+            '#' -> 0
+            '.' -> 0
+        position_factor (c,r) = 1 + (r-1) + 1000*(c-1)
+        print_time p t = base_print_time t * position_factor p
+        total_print_time mb = sum . map (uncurry print_time) $ Arr.assocs mb
+        fixed_board = keep_sweeping mainboard
+        answer = total_print_time fixed_board
+    pretty_print fixed_board
+    print answer
+
+day9_2 = do
+    hSetEncoding stdout utf8
+    input_real <- readFile "input/day9.txt"
+    let sample1 = "...#..\n\
+                  \......\n\
+                  \F...F.\n\
+                  \L..7..\n\
+                  \......\n\
+                  \...#.."
+        sample2 = "F-7\n\
+                  \|#|\n\
+                  \L-J"
+        sample3 = "..........\n\
+                  \.|.F..|...\n\
+                  \..|....-..\n\
+                  \...L.F-..J\n\
+                  \L...#...-.\n\
+                  \.....-...|\n\
+                  \..7#L..|..\n\
+                  \|.........\n\
+                  \..||..-.-.\n\
+                  \.........."
+        input = input_real
+    let width = length . head . lines $ input
+        height = length . lines $ input
+        mainboard = Arr.array ((1,1),(width,height)) [((c,r),v) | (r,row) <- zip [1..] $ lines input, (c,v) <- zip [1..] row]
+        (!) = (Arr.!)
+        pretty_print mb =
+            forM_ [1..height] $ \r -> do
+                forM_ [1..width] $ \c -> do
+                    let sym = case mb ! (c,r) of
+                            '|' -> '┃'
+                            '-' -> '━'
+                            'F' -> '┏'
+                            '7' -> '┓'
+                            'L' -> '┗'
+                            'J' -> '┛'
+                            '#' -> '▓'
+                            '.' -> ' '
+                    putChar sym
+                putStrLn ""
+        in_bounds (c,r) = c >= 1 && c <= width && r >= 1 && r <= height
+        get_trace mb p = if in_bounds p then mb!p else '#'
+        fix_trace :: Array (Int, Int) Char -> (Int, Int) -> [Array (Int, Int) Char]
+        fix_trace mb (c,r) =
+            let this = mb ! (c,r)
+                new_traces = if this /= '.' then [this] else
+                    let all = "|-F7LJ"
+                        fits trace =
+                            let fits_north = case (trace, get_trace mb (c,r-1)) of
+                                    ('|', '.') -> True
+                                    ('|', '|') -> True
+                                    ('|', 'F') -> True
+                                    ('|', '7') -> True
+                                    ('|', _  ) -> False
+                                    ('-', '.') -> True
+                                    ('-', '-') -> True
+                                    ('-', 'L') -> True
+                                    ('-', 'J') -> True
+                                    ('-', '#') -> True
+                                    ('-', _  ) -> False
+                                    ('F', '.') -> True
+                                    ('F', '-') -> True
+                                    ('F', 'L') -> True
+                                    ('F', 'J') -> True
+                                    ('F', '#') -> True
+                                    ('F', _  ) -> False
+                                    ('7', '.') -> True
+                                    ('7', '-') -> True
+                                    ('7', 'L') -> True
+                                    ('7', 'J') -> True
+                                    ('7', '#') -> True
+                                    ('7', _  ) -> False
+                                    ('L', '.') -> True
+                                    ('L', '|') -> True
+                                    ('L', 'F') -> True
+                                    ('L', '7') -> True
+                                    ('L', _  ) -> False
+                                    ('J', '.') -> True
+                                    ('J', '|') -> True
+                                    ('J', 'F') -> True
+                                    ('J', '7') -> True
+                                    ('J', _  ) -> False
+                                fits_south = case (trace, get_trace mb (c,r+1)) of
+                                    ('|', '.') -> True
+                                    ('|', '|') -> True
+                                    ('|', 'L') -> True
+                                    ('|', 'J') -> True
+                                    ('|', _  ) -> False
+                                    ('-', '.') -> True
+                                    ('-', '-') -> True
+                                    ('-', 'F') -> True
+                                    ('-', '7') -> True
+                                    ('-', '#') -> True
+                                    ('-', _  ) -> False
+                                    ('F', '.') -> True
+                                    ('F', '|') -> True
+                                    ('F', 'L') -> True
+                                    ('F', 'J') -> True
+                                    ('F', _  ) -> False
+                                    ('7', '.') -> True
+                                    ('7', '|') -> True
+                                    ('7', 'L') -> True
+                                    ('7', 'J') -> True
+                                    ('7', _  ) -> False
+                                    ('L', '.') -> True
+                                    ('L', '-') -> True
+                                    ('L', 'F') -> True
+                                    ('L', '7') -> True
+                                    ('L', '#') -> True
+                                    ('L', _  ) -> False
+                                    ('J', '.') -> True
+                                    ('J', '-') -> True
+                                    ('J', 'F') -> True
+                                    ('J', '7') -> True
+                                    ('J', '#') -> True
+                                    ('J', _  ) -> False
+                                fits_west = case (trace, get_trace mb (c-1,r)) of
+                                    ('|', '.') -> True
+                                    ('|', '|') -> True
+                                    ('|', '7') -> True
+                                    ('|', 'J') -> True
+                                    ('|', '#') -> True
+                                    ('|', _  ) -> False
+                                    ('-', '.') -> True
+                                    ('-', '-') -> True
+                                    ('-', 'F') -> True
+                                    ('-', 'L') -> True
+                                    ('-', _  ) -> False
+                                    ('F', '.') -> True
+                                    ('F', '|') -> True
+                                    ('F', '7') -> True
+                                    ('F', 'J') -> True
+                                    ('F', '#') -> True
+                                    ('F', _  ) -> False
+                                    ('7', '.') -> True
+                                    ('7', '-') -> True
+                                    ('7', 'F') -> True
+                                    ('7', 'L') -> True
+                                    ('7', _  ) -> False
+                                    ('L', '.') -> True
+                                    ('L', '|') -> True
+                                    ('L', '7') -> True
+                                    ('L', 'J') -> True
+                                    ('L', '#') -> True
+                                    ('L', _  ) -> False
+                                    ('J', '.') -> True
+                                    ('J', '-') -> True
+                                    ('J', 'F') -> True
+                                    ('J', 'L') -> True
+                                    ('J', _  ) -> False
+                                fits_east = case (trace, get_trace mb (c+1,r)) of
+                                    ('|', '.') -> True
+                                    ('|', '|') -> True
+                                    ('|', 'F') -> True
+                                    ('|', 'L') -> True
+                                    ('|', '#') -> True
+                                    ('|', _  ) -> False
+                                    ('-', '.') -> True
+                                    ('-', '-') -> True
+                                    ('-', '7') -> True
+                                    ('-', 'J') -> True
+                                    ('-', _  ) -> False
+                                    ('F', '.') -> True
+                                    ('F', '-') -> True
+                                    ('F', '7') -> True
+                                    ('F', 'J') -> True
+                                    ('F', _  ) -> False
+                                    ('7', '.') -> True
+                                    ('7', '|') -> True
+                                    ('7', 'F') -> True
+                                    ('7', 'L') -> True
+                                    ('7', '#') -> True
+                                    ('7', _  ) -> False
+                                    ('L', '.') -> True
+                                    ('L', '-') -> True
+                                    ('L', '7') -> True
+                                    ('L', 'J') -> True
+                                    ('L', _  ) -> False
+                                    ('J', '.') -> True
+                                    ('J', '|') -> True
+                                    ('J', 'F') -> True
+                                    ('J', 'L') -> True
+                                    ('J', '#') -> True
+                                    ('J', _  ) -> False
+                            in fits_north && fits_south && fits_west && fits_east
+                    in filter fits all
+            in map (\t -> mb Arr.// [((c,r), t)]) new_traces
+        possible_boards = [head $ foldM fix_trace mainboard (Arr.indices mainboard)]
+        base_print_time trace = case trace of
+            '|' -> 2
+            '-' -> 3
+            'F' -> 5
+            '7' -> 7
+            'L' -> 11
+            'J' -> 13
+            '#' -> 0
+            '.' -> 0
+        position_factor (c,r) = 1 + (r-1) + 1000*(c-1)
+        print_time p t = base_print_time t * position_factor p
+        total_print_time mb = sum . map (uncurry print_time) $ Arr.assocs mb
+        --fixed_board = keep_sweeping mainboard
+        --answer = total_print_time fixed_board
+    forM_ possible_boards $ \mb -> do
+        putStrLn ""
+        pretty_print mb
+        putStrLn ""
+    --print answer
