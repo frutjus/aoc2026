@@ -824,3 +824,54 @@ day9_2 = do
         pretty_print mb
         putStrLn ""
     --print answer
+
+-- day 11
+
+day11_1 = do
+    input <- readFile "input/day11.txt"
+    let input2 = "acc = acc + 48 if acc < 460\n\
+                \acc = 1538 - acc\n\
+                \acc = 2109 - acc if acc > 1055\n\
+                \acc = acc + 513\n\
+                \acc = acc + -8 if acc > 1554\n\
+                \acc = 3937 - acc\n\
+                \acc = 4773 - acc if acc > 2385\n\
+                \acc = acc + 1 if acc > 2380\n\
+                \acc = 4765 - acc if acc < 2382\n\
+                \acc = acc + -1 if acc < 2384\n\
+                \acc = 4769 - acc if acc < 2385\n\
+                \acc = acc + -359"
+    let parsed =
+            let number = do
+                    sign <- char '-' <|> return '+'
+                    n <- (read :: String -> Int) <$> many1 digit
+                    if sign == '-'
+                        then return (-n)
+                        else return n
+                addop = do
+                    string "acc + "
+                    n <- number
+                    return (+n)
+                subop = do
+                    n <- number
+                    string " - acc"
+                    return (n-)
+                cond = do
+                    string " if acc "
+                    pred <- (char '<' >> return (<)) <|> (char '>' >> return (>))
+                    space
+                    n <- number
+                    return (\acc -> acc `pred` n)
+                instruction = do
+                    string "acc = "
+                    op <- addop <|> subop
+                    p <- cond <|> return (const True)
+                    optional endOfLine
+                    return (\acc -> if p acc then op acc else acc)
+                software = many1 instruction
+            in parse software "" input
+    case parsed of
+        Left error -> print error
+        Right program -> do
+            let answer = foldl' (flip ($)) 2026 program
+            print answer
